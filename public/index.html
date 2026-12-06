@@ -81,6 +81,9 @@
         <!-- RESULTADO -->
         <div class="view result" id="view-result" hidden></div>
 
+        <!-- FORÇA -->
+        <div class="view stats-view" id="view-stats" hidden></div>
+
         <!-- HISTÓRICO -->
         <div class="view" id="view-history" hidden>
           <h2 class="title small">Minha Dex</h2>
@@ -103,5 +106,14 @@
     </footer>
   </main>
   <div class="toast" id="toast" hidden></div>
+  <div class="modal" id="modal" hidden role="dialog" aria-modal="true">
+    <div class="modal-box">
+      <p id="modal-text"></p>
+      <div class="modal-btns">
+        <button class="btn big" id="modal-cancel">Cancelar</button>
+        <button class="btn big danger" id="modal-ok">OK</button>
+      </div>
+    </div>
+  </div>
 </body>
 </html>

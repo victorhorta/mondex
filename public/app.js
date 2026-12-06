@@ -244,32 +244,13 @@ function renderResult(c, photoSrc) {
   }
   html += confirmPanel(c);
   html += `<p class="entry">${esc(c.dex_entry)}<span class="who">${esc(c.what_i_see)}${p && !c.chosen_by_user ? ` · certeza ${pct}%` : ''}</span></p>`;
-  html += `<div class="actions">
-      <button class="btn small" id="btn-speak">🔊 Ouvir</button>
-      ${p?.cry ? '<button class="btn small" id="btn-cry">🎵 Som</button>' : ''}
-      <button class="btn small primary" id="btn-again">📷 Outra foto</button>
+  html += `<div class="big-actions">
+      <button class="btn big" id="btn-speak">🔊 Ouvir</button>
+      ${p?.cry ? '<button class="btn big" id="btn-cry">🎵 Som</button>' : ''}
+      ${p ? '<button class="btn big" id="btn-stats">📊 Força</button>' : ''}
+      <button class="btn big primary" id="btn-again">📷 Outra foto</button>
+      <button class="btn big danger" id="btn-del">🗑️ Descartar</button>
     </div>`;
-  if (p) {
-    html += `<div class="facts">
-        <div><b>${p.height_m.toLocaleString('pt-BR')} m</b><span>Altura</span></div>
-        <div><b>${p.weight_kg.toLocaleString('pt-BR')} kg</b><span>Peso</span></div>
-        <div><b>${p.total}</b><span>Poder total</span></div>
-      </div>
-      <h3 class="section-title">Força</h3>
-      <div class="stats">${p.stats.map((s) => {
-        const w = Math.min(100, Math.round((s.value / 180) * 100));
-        const cls = s.value >= 100 ? 'hi' : s.value < 50 ? 'lo' : '';
-        return `<span class="lbl">${esc(s.label)}</span><span class="val">${s.value}</span><div class="bar"><i class="${cls}" style="width:${w}%"></i></div>`;
-      }).join('')}</div>
-      <h3 class="section-title">Habilidades</h3>
-      <p class="abilities">${p.abilities.map((a) => esc(a.name) + (a.hidden ? ' (oculta)' : '')).join(' · ')}</p>
-      ${!p.flavor_text ? '' : p.flavor_lang?.startsWith('pt')
-        ? `<p class="entry">${esc(p.flavor_text)}<span class="who">Texto oficial</span></p>`
-        : `<details class="entry"><summary>Texto oficial (${p.flavor_lang === 'es' ? 'espanhol' : 'inglês'})</summary><p>${esc(p.flavor_text)}</p></details>`}
-      ${p.is_legendary || p.is_mythical ? `<span class="badge">${p.is_mythical ? 'Mítico' : 'Lendário'}</span>` : ''}
-      <p class="small-print">Geração ${esc(p.generation || '?')} · dados de catálogo público</p>`;
-  }
-  html += '<div class="actions"><button class="btn small" id="btn-del">🗑️ Apagar captura</button></div>';
   el.innerHTML = html;
   for (const img of el.querySelectorAll('img[data-fallback]')) // se a arte oficial não carregar, usa o sprite
     img.addEventListener('error', () => { img.src = img.dataset.fallback; }, { once: true });
@@ -278,8 +259,54 @@ function renderResult(c, photoSrc) {
   bindConfirm(c, photoSrc);
   $('#btn-again').onclick = () => show('camera');
   if (p?.cry) $('#btn-cry').onclick = () => new Audio(p.cry).play().catch(() => toast('Este aparelho não toca esse som.'));
+  if (p) $('#btn-stats').onclick = () => renderStats(c, photoSrc);
   $('#btn-del').onclick = () => deleteCapture(c.id);
   show('result');
+}
+
+// ---------------- tela de força (sem scroll) ----------------
+function renderStats(c, photoSrc) {
+  const p = c.creature;
+  const el = $('#view-stats');
+  el.innerHTML = `
+    <div class="stats-head">
+      <img src="${esc(p.sprite)}" alt="">
+      <div><span class="num">Nº ${pad3(p.id)}</span><strong>${esc(p.name)}</strong>
+        <div class="types">${p.types.map((t) => `<span class="type t-${esc(t.key)}">${esc(t.label)}</span>`).join('')}</div></div>
+    </div>
+    <div class="facts">
+      <div><b>${p.height_m.toLocaleString('pt-BR')} m</b><span>Altura</span></div>
+      <div><b>${p.weight_kg.toLocaleString('pt-BR')} kg</b><span>Peso</span></div>
+      <div><b>${p.total}</b><span>Poder total</span></div>
+    </div>
+    <h3 class="section-title">Força</h3>
+    <div class="stats">${p.stats.map((s) => {
+      const w = Math.min(100, Math.round((s.value / 180) * 100));
+      const cls = s.value >= 100 ? 'hi' : s.value < 50 ? 'lo' : '';
+      return `<span class="lbl">${esc(s.label)}</span><span class="val">${s.value}</span><div class="bar"><i class="${cls}" style="width:${w}%"></i></div>`;
+    }).join('')}</div>
+    <h3 class="section-title">Habilidades</h3>
+    <p class="abilities">${p.abilities.map((a) => esc(a.name) + (a.hidden ? ' (oculta)' : '')).join(' · ')}</p>
+    <p class="small-print">Geração ${esc(p.generation || '?')}${p.is_mythical ? ' · Mítico' : p.is_legendary ? ' · Lendário' : ''}</p>
+    <button class="btn big primary" id="btn-back">⬅️ Voltar</button>`;
+  $('#btn-back').onclick = () => renderResult(c, photoSrc);
+  show('stats');
+}
+
+// ---------------- pop-up de confirmação ----------------
+function askModal(text, okLabel = 'Sim', cancelLabel = 'Cancelar') {
+  return new Promise((resolve) => {
+    const m = $('#modal');
+    $('#modal-text').textContent = text;
+    $('#modal-ok').textContent = okLabel;
+    $('#modal-cancel').textContent = cancelLabel;
+    m.hidden = false;
+    const done = (v) => { m.hidden = true; resolve(v); };
+    $('#modal-ok').onclick = () => done(true);
+    $('#modal-cancel').onclick = () => done(false);
+    m.onclick = (e) => { if (e.target === m) done(false); };
+    $('#modal-cancel').focus();
+  });
 }
 
 // ---------------- jornada de confirmação ----------------
@@ -354,7 +381,7 @@ function speak(text, btn) {
 }
 
 async function deleteCapture(id) {
-  if (!confirm('Apagar esta captura?')) return;
+  if (!(await askModal('Descartar esta captura? A foto some da sua Dex.', '🗑️ Descartar', 'Cancelar'))) return;
   try {
     await api(`/api/captures/${id}`, { method: 'DELETE' });
     for (const r of await local.byUser(state.user.username)) if (r.capture_id === id) await local.del(r.id);

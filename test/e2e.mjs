@@ -70,7 +70,7 @@ try {
   await page.waitForTimeout(300);
   const name = await page.textContent('#view-result .name strong');
   assert.ok(name && name.length > 2, 'nome da criatura');
-  assert.equal(await page.locator('#view-result .stats .bar').count(), 6);
+  assert.equal(await page.locator('#view-result .big-actions .btn.big').count(), 5);
   await page.screenshot({ path: path.join(SHOTS, '3-resultado.png') });
   await page.evaluate(() => { const s = document.querySelector('#screen'); s.scrollTop = s.scrollHeight; });
   await page.screenshot({ path: path.join(SHOTS, '3b-resultado-rolado.png') });
@@ -94,6 +94,15 @@ try {
   await page.waitForSelector('.confirmed-note');
   await page.waitForFunction(() => /001\//.test(document.querySelector('#seen').textContent));
   ok('confirmar "Sim!" e contador de vistos');
+  await page.screenshot({ path: path.join(SHOTS, '3e-resultado-botoes.png') });
+  await page.click('#btn-stats');
+  await page.waitForSelector('#view-stats:not([hidden]) .stats .bar');
+  const fits = await page.evaluate(() => { const s = document.querySelector('#screen'); return s.scrollHeight <= s.clientHeight + 1; });
+  assert.ok(fits, 'tela de força deveria caber sem rolar');
+  await page.screenshot({ path: path.join(SHOTS, '3f-forca.png') });
+  await page.click('#btn-back');
+  await page.waitForSelector('#view-result:not([hidden])');
+  ok('tela de Força sem scroll e voltar');
 
   // "É outro": escolhe a 1ª opção e a ficha troca
   await page.click('#btn-again');
@@ -157,11 +166,16 @@ try {
   ok('reenvio da foto pendente');
 
   // apagar
-  page.once('dialog', (d) => d.accept());
   await page.click('#history-grid .card >> nth=0');
   await page.click('#btn-del');
+  await page.waitForSelector('#modal:not([hidden])');
+  await page.click('#modal-cancel');
+  assert.ok(await page.isHidden('#modal'));
+  await page.click('#btn-del');
+  await page.screenshot({ path: path.join(SHOTS, '6-descartar.png') });
+  await page.click('#modal-ok');
   await page.waitForFunction(() => document.querySelectorAll('#history-grid .card').length === 3);
-  ok('apagar captura');
+  ok('descartar com pop-up (cancelar e confirmar)');
 
   // limite diário: 5 análises usadas (apagar não devolve). A 6ª passa, a 7ª é bloqueada.
   await page.click('#btn-history'); await page.waitForSelector('#view-camera:not([hidden])');
