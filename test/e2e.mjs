@@ -1,8 +1,8 @@
 // Teste ponta a ponta: sobe o servidor em modo mock, usa câmera falsa do Chromium e percorre o app.
 // Uso: npm test   (salva capturas de tela em test/shots/)
 import { spawn } from 'node:child_process';
-import { mkdtempSync, mkdirSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync } from 'node:fs';
+import postgres from 'postgres';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
@@ -16,8 +16,15 @@ mkdirSync(SHOTS, { recursive: true });
 const PORT = 3100 + Math.floor(Math.random() * 500);
 const BASE = `http://localhost:${PORT}`;
 
-const server = spawn(process.execPath, ['--disable-warning=ExperimentalWarning', 'server.js'], {
-  cwd: ROOT, env: { ...process.env, PORT: String(PORT), IDENTIFIER: 'mock', DATA_DIR: mkdtempSync(path.join(tmpdir(), 'mdx-')), DAILY_SCAN_LIMIT: '4' },
+// banco novo a cada execução (TEST_PG = URL de um Postgres local com permissão de criar bancos)
+const PG = process.env.TEST_PG || 'postgres://postgres@localhost:54329/postgres';
+const dbName = `mondex_test_${Date.now()}`;
+const admin = postgres(PG, { onnotice: () => {} });
+await admin.unsafe(`CREATE DATABASE ${dbName}`);
+const DATABASE_URL = PG.replace(/\/[^/]*$/, `/${dbName}`);
+
+const server = spawn(process.execPath, ['server.js'], {
+  cwd: ROOT, env: { ...process.env, PORT: String(PORT), IDENTIFIER: 'mock', DATABASE_URL, DAILY_SCAN_LIMIT: '4' },
   stdio: ['ignore', 'pipe', 'inherit'],
 });
 await new Promise((resolve) => server.stdout.on('data', (d) => String(d).includes('MonDex em') && resolve()));
@@ -135,8 +142,7 @@ try {
   await page.click('#btn-again'); await page.waitForSelector('#view-camera:not([hidden])');
   await page.waitForFunction(() => document.querySelector('#video').videoWidth > 0);
   await page.click('#btn-shutter');
-  await page.waitForSelector('#toast:not([hidden])');
-  assert.match(await page.textContent('#toast'), /Acabaram as fotos de hoje/);
+  await page.waitForFunction(() => /Acabaram as fotos de hoje/.test(document.querySelector('#toast').textContent), null, { timeout: 5000 });
   await page.screenshot({ path: path.join(SHOTS, '5-limite.png') });
   ok('no app: aviso de limite e foto guardada para amanhã');
 
@@ -172,4 +178,7 @@ try {
 } finally {
   await browser?.close();
   server.kill();
+  await new Promise((r) => setTimeout(r, 300));
+  await admin.unsafe(`DROP DATABASE IF EXISTS ${dbName} WITH (FORCE)`);
+  await admin.end();
 }

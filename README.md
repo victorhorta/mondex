@@ -8,84 +8,52 @@ Uma Dex de brinquedo para crianças. Funciona assim:
 As fichas vêm de um catálogo público e aberto. A foto da criança fica lado a lado com a arte oficial, e tudo vai para um histórico ("Minha Dex").
 
 ```
-celular (navegador / app instalado) ──foto──▶ servidor Node (seu PC) ──▶ Claude: "que criatura é?"
-   │ fotos guardadas no aparelho               │ contas, sessões, histórico (SQLite)
-   │ (funciona sem internet)                   │ limite diário de fotos por usuário
-   └──────────── arte e sons públicos ◀────────┘ catálogo público (com cache)
+celular (app instalado) ──▶ Vercel: site (public/) + função /api (api/index.js) ──▶ Claude
+                                         │
+                                         ▼
+                              Supabase Postgres (schema "mondex"):
+                              contas, sessões, capturas, fotos, limite diário
 ```
 
-## 1. Instalar e rodar no seu PC
+## 1. Publicar (Vercel + Supabase, planos grátis)
 
-Precisa do **Node.js 22.13+** (https://nodejs.org).
+1. **Supabase:** crie um projeto (região São Paulo). Em *Connect → Transaction pooler*, copie a connection string (porta 6543) e troque `[YOUR-PASSWORD]` pela senha do banco. Não precisa rodar SQL: o app cria as tabelas sozinho no primeiro acesso.
+2. **Vercel:** *Add New → Project*, importe este repositório do GitHub (sem framework, sem build).
+3. Em *Settings → Environment Variables*, crie:
+   - `DATABASE_URL`: a connection string do passo 1;
+   - `ANTHROPIC_API_KEY`: a chave do Claude (console.anthropic.com → API Keys);
+   - opcionais: `DAILY_SCAN_LIMIT`, `DAILY_SCAN_LIMIT_TOTAL`, `ALLOW_SIGNUP`.
+4. Faça *Redeploy*. Daí em diante, cada `git push` na `main` publica sozinho.
+5. No celular, abra `https://<seu-projeto>.vercel.app`, crie a conta e adicione à tela inicial:
+   - **Android:** Chrome → ⋮ → **Instalar app**.
+   - **iPhone:** Safari → Compartilhar → **Adicionar à Tela de Início**.
+
+Depois de criar as contas da família, coloque `ALLOW_SIGNUP=0` e faça *Redeploy* para fechar o cadastro.
+
+> O plano grátis do Supabase pausa o projeto depois de uma semana sem uso. Para reativar, é só abrir o painel e clicar em *Restore*.
+
+## 2. Rodar localmente (desenvolvimento)
+
+Precisa do Node.js 22+ e de um Postgres (local ou o próprio Supabase).
 
 ```bash
-git clone <este repositório> mondex && cd mondex
 npm install
-cp .env.example .env          # ajuste o que quiser (limite diário, fuso etc.)
-npm run mock                  # teste rápido, sem IA
+cp .env.example .env     # ajuste DATABASE_URL
+npm run mock             # sem IA
+npm run dev              # com IA (ANTHROPIC_API_KEY no .env ou `ant auth login`)
 ```
 
-Para ligar a IA de verdade, faça um destes dois:
-- `ant auth login`: login pelo navegador, uma vez só. É o mais simples;
-- ou coloque `ANTHROPIC_API_KEY=...` dentro do `.env`.
-
-Depois:
-
-```bash
-npm start
-```
-
-O servidor mostra os endereços em que está rodando:
-
-```
-MonDex em http://localhost:3000
-  na rede de casa: http://192.168.0.15:3000
-```
-
-## 2. Usar no seu celular
-
-A câmera ao vivo dentro do app só funciona em **https://**. Use o caminho A.
-
-### A) Com HTTPS pelo Tailscale (recomendado, grátis, funciona fora de casa)
-
-O Tailscale cria uma rede privada só entre os seus aparelhos. O MonDex não fica exposto na internet, e o celular acessa o PC de qualquer lugar (Wi-Fi ou 4G) com HTTPS válido.
-
-1. Crie uma conta em https://tailscale.com e instale o Tailscale **no PC** e **no celular** (Play Store / App Store), entrando na mesma conta.
-2. No painel do Tailscale (admin console → DNS), ative **MagicDNS** e **HTTPS Certificates**.
-3. No PC, com o MonDex rodando:
-   ```bash
-   tailscale serve --bg 3000
-   ```
-   O comando mostra um endereço como `https://meu-pc.algum-nome.ts.net`.
-4. No celular, com o Tailscale ligado, abra esse endereço, crie a conta e permita a câmera.
-5. Para virar um app na tela inicial:
-   - **Android (Chrome):** menu ⋮ → **Instalar app** / **Adicionar à tela inicial**.
-   - **iPhone (Safari):** botão Compartilhar → **Adicionar à Tela de Início**.
-
-Ele abre em tela cheia, como um aplicativo.
-
-Para parar de servir: `tailscale serve --https=443 off`.
-
-### B) Só no Wi-Fi de casa, sem instalar nada
-
-Abra no celular o endereço `http://192.168.x.x:3000` que o servidor mostrou. Sem HTTPS, o navegador não libera a câmera ao vivo. Nesse caso, o **botão vermelho abre o app de câmera do celular**, e a foto é enviada do mesmo jeito.
-
-> O PC precisa estar ligado e com o `npm start` rodando. Para deixar sempre ligado num servidor ou mini-PC, há um `Dockerfile`: `docker build -t mondex . && docker run -d -p 3000:3000 -v mondex-data:/data --env-file .env mondex`.
-
-## 3. Configuração (`.env`)
+## 3. Configuração (variáveis de ambiente)
 
 | Variável | Padrão | Para quê |
 |---|---|---|
 | `DAILY_SCAN_LIMIT` | 30 | fotos analisadas pela IA por usuário por dia (0 = sem limite) |
 | `DAILY_SCAN_LIMIT_TOTAL` | 300 | teto do servidor inteiro por dia, somando todos os usuários |
-| `TZ` | fuso do PC | quando o "dia" vira (ex.: `America/Sao_Paulo`) |
+| `DAY_TZ` | America/Sao_Paulo | quando o "dia" vira para o limite |
 | `ALLOW_SIGNUP` | 1 | `0` fecha o cadastro depois de criar as contas da família |
-| `PORT` / `HOST` | 3000 / 0.0.0.0 | onde o servidor escuta |
+| `DATABASE_URL` | — | Postgres (pooler do Supabase na Vercel) |
 | `IDENTIFIER` | claude | `mock` para testar sem IA |
 | `CLAUDE_MODEL` / `CLAUDE_EFFORT` | claude-opus-5-5 / low | modelo e esforço; `medium` erra menos, mas é mais lento |
-| `DATA_DIR` | ./data | banco SQLite e fotos |
-| `TLS_KEY` / `TLS_CERT` | — | HTTPS direto no Node (alternativa ao Tailscale) |
-| `COOKIE_SECURE` | — | `1` se estiver atrás de um proxy HTTPS |
 
 ### Como funciona o limite diário
 
@@ -100,7 +68,8 @@ Abra no celular o endereço `http://192.168.x.x:3000` que o servidor mostrou. Se
 - **Sessão:** fica num cookie HttpOnly de 30 dias. No banco fica só o hash do token.
 - **Login:** limite de tentativas erradas.
 - **Fotos:** cada usuário vê só as próprias.
-- **Chave da IA:** fica só no servidor (`.env` ou `ant auth login`), nunca no celular. O `.env` está no `.gitignore`.
+- **Chave da IA e senha do banco:** ficam só nas variáveis de ambiente da Vercel (ou no `.env` local, que está no `.gitignore`), nunca no celular.
+- **Banco:** as tabelas ficam no schema `mondex`, que a API pública do Supabase não expõe, e têm RLS ligado sem políticas. Só a função da Vercel, com a connection string, acessa os dados.
 - **Envio para a IA:** cada foto é enviada à Anthropic para ser analisada. A IA é instruída a não descrever pessoas.
 
 ## 5. API
@@ -120,4 +89,4 @@ Abra no celular o endereço `http://192.168.x.x:3000` que o servidor mostrou. Se
 npm test
 ```
 
-Sobe o servidor em modo mock e percorre o app inteiro no Chromium, com câmera falsa. Cobre login, foto, histórico, modo offline, limite diário e isolamento entre contas. As capturas de tela ficam em `test/shots/`, que não vai para o repositório.
+Cria um banco temporário num Postgres local (`TEST_PG`, padrão `postgres://postgres@localhost:54329/postgres`), sobe o servidor em modo mock e percorre o app inteiro no Chromium, com câmera falsa. Cobre login, foto, histórico, modo offline, limite diário e isolamento entre contas. As capturas de tela ficam em `test/shots/`, que não vai para o repositório.
