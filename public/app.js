@@ -5,7 +5,8 @@ const $ = (s, el = document) => el.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const uid = () => (crypto.randomUUID ? crypto.randomUUID() : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`);
 const pad3 = (n) => String(n).padStart(3, '0');
-const MAX_SIDE = 1024; // lado maior da foto enviada (px)
+const MAX_SIDE = 768; // lado maior da foto enviada (px)
+const JPEG_QUALITY = 0.7;
 
 const state = { user: null, mode: 'login', stream: null, facing: 'environment', busy: false, objectUrls: [], quota: null };
 
@@ -156,7 +157,7 @@ function toJpeg(source, w, h) {
   const c = document.createElement('canvas');
   c.width = Math.round(w * scale); c.height = Math.round(h * scale);
   c.getContext('2d').drawImage(source, 0, 0, c.width, c.height);
-  return new Promise((resolve, reject) => c.toBlob((b) => (b ? resolve(b) : reject(new Error('Falha ao gerar foto'))), 'image/jpeg', 0.85));
+  return new Promise((resolve, reject) => c.toBlob((b) => (b ? resolve(b) : reject(new Error('Falha ao gerar foto'))), 'image/jpeg', JPEG_QUALITY));
 }
 async function grabFrame() {
   const v = $('#video');
