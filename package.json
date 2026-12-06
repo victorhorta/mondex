@@ -1,0 +1,19 @@
+{
+  "name": "mondex",
+  "version": "0.2.0",
+  "private": true,
+  "type": "module",
+  "description": "MonDex: tira foto, a IA identifica a criatura e o app mostra os dados públicos dela",
+  "scripts": {
+    "start": "node --env-file-if-exists=.env --disable-warning=ExperimentalWarning server.js",
+    "mock": "IDENTIFIER=mock node --env-file-if-exists=.env --disable-warning=ExperimentalWarning server.js",
+    "test": "node --disable-warning=ExperimentalWarning test/e2e.mjs"
+  },
+  "engines": {
+    "node": ">=22.13"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.17.0",
+    "zod": "^4.6.7"
+  }
+}

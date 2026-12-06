@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#d7192e">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="MonDex">
+  <title>MonDex</title>
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" href="/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/icon-192.png">
+  <link rel="stylesheet" href="/style.css">
+  <script src="/app.js" type="module"></script>
+</head>
+<body>
+  <main class="dex">
+    <!-- topo: lente azul e luzes -->
+    <header class="dex-top">
+      <div class="lens" id="lens"><span></span></div>
+      <div class="leds"><i class="r"></i><i class="y"></i><i class="g"></i></div>
+      <div class="top-info">
+        <strong id="trainer">MonDex</strong>
+        <small id="seen"></small>
+        <small class="quota" id="quota"></small>
+      </div>
+      <button class="icon-btn" id="btn-menu" hidden aria-label="Menu">☰</button>
+    </header>
+
+    <nav class="menu" id="menu" hidden>
+      <button data-go="camera">📷 Câmera</button>
+      <button data-go="history">📖 Minha Dex</button>
+      <button id="btn-logout">🚪 Sair</button>
+    </nav>
+
+    <!-- tela -->
+    <section class="bezel">
+      <div class="bezel-dots"><i></i><i></i></div>
+      <div class="screen" id="screen">
+
+        <!-- LOGIN -->
+        <div class="view" id="view-login" hidden>
+          <h1 class="title">MonDex</h1>
+          <p class="sub" id="login-sub">Entre com sua conta de explorador</p>
+          <form id="form-auth" autocomplete="on">
+            <label id="row-name" hidden>Seu nome
+              <input name="display_name" maxlength="40" placeholder="Ex.: Lucas" autocomplete="nickname">
+            </label>
+            <label>Usuário
+              <input name="username" required minlength="3" maxlength="24" pattern="[a-zA-Z0-9_.\-]+" autocapitalize="none" autocomplete="username">
+            </label>
+            <label>Senha
+              <input name="password" type="password" required minlength="6" autocomplete="current-password">
+            </label>
+            <p class="error" id="auth-error" role="alert"></p>
+            <button class="btn primary" type="submit" id="btn-auth">Entrar</button>
+          </form>
+          <button class="link" id="btn-toggle-auth">Não tem conta? Criar conta</button>
+        </div>
+
+        <!-- CÂMERA -->
+        <div class="view" id="view-camera" hidden>
+          <div class="viewfinder">
+            <video id="video" playsinline muted autoplay></video>
+            <div class="reticle"><i></i><i></i><i></i><i></i></div>
+            <div class="cam-msg" id="cam-msg" hidden></div>
+          </div>
+          <p class="hint" id="cam-hint">Aponte para uma criatura e aperte o botão!</p>
+        </div>
+
+        <!-- ANALISANDO -->
+        <div class="view" id="view-scan" hidden>
+          <div class="scanning">
+            <img id="scan-photo" alt="Foto tirada">
+            <div class="scanline"></div>
+          </div>
+          <p class="hint blink" id="scan-text">Analisando…</p>
+        </div>
+
+        <!-- RESULTADO -->
+        <div class="view result" id="view-result" hidden></div>
+
+        <!-- HISTÓRICO -->
+        <div class="view" id="view-history" hidden>
+          <h2 class="title small">Minha Dex</h2>
+          <p class="sub" id="history-sub"></p>
+          <div class="grid" id="history-grid"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- controles -->
+    <footer class="controls" id="controls" hidden>
+      <button class="pad-btn" id="btn-history" aria-label="Minha Dex">📖</button>
+      <button class="shutter" id="btn-shutter" aria-label="Tirar foto"><span></span></button>
+      <div class="side-btns">
+        <button class="pad-btn" id="btn-flip" aria-label="Trocar câmera">🔄</button>
+        <label class="pad-btn" aria-label="Escolher foto">🖼️
+          <input type="file" accept="image/*" id="file-input" hidden>
+        </label>
+      </div>
+    </footer>
+  </main>
+  <div class="toast" id="toast" hidden></div>
+</body>
+</html>

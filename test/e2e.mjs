@@ -1,0 +1,175 @@
+// Teste ponta a ponta: sobe o servidor em modo mock, usa câmera falsa do Chromium e percorre o app.
+// Uso: npm test   (salva capturas de tela em test/shots/)
+import { spawn } from 'node:child_process';
+import { mkdtempSync, mkdirSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { createRequire } from 'node:module';
+import assert from 'node:assert/strict';
+
+const require = createRequire(import.meta.url);
+const { chromium } = require('playwright');
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const SHOTS = path.join(ROOT, 'test', 'shots');
+mkdirSync(SHOTS, { recursive: true });
+const PORT = 3100 + Math.floor(Math.random() * 500);
+const BASE = `http://localhost:${PORT}`;
+
+const server = spawn(process.execPath, ['--disable-warning=ExperimentalWarning', 'server.js'], {
+  cwd: ROOT, env: { ...process.env, PORT: String(PORT), IDENTIFIER: 'mock', DATA_DIR: mkdtempSync(path.join(tmpdir(), 'mdx-')), DAILY_SCAN_LIMIT: '4' },
+  stdio: ['ignore', 'pipe', 'inherit'],
+});
+await new Promise((resolve) => server.stdout.on('data', (d) => String(d).includes('MonDex em') && resolve()));
+
+const ok = (msg) => console.log('  ✔', msg);
+let browser;
+try {
+  // --- API sem login / CSRF ---
+  assert.equal((await fetch(`${BASE}/api/captures`)).status, 401); ok('API exige login');
+  assert.equal((await fetch(`${BASE}/api/login`, { method: 'POST', headers: { origin: 'https://evil.example' }, body: '{}' })).status, 403);
+  ok('bloqueia POST de outra origem');
+  assert.equal((await fetch(`${BASE}/../server.js`)).status, 404);
+  assert.ok(!(await (await fetch(`${BASE}/%2e%2e/server.js`)).text()).includes('createServer')); ok('não vaza arquivos fora de public/');
+
+  browser = await chromium.launch({ args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream'] });
+  const ctx = await browser.newContext({ viewport: { width: 400, height: 860 }, deviceScaleFactor: 2, permissions: ['camera'] });
+  const page = await ctx.newPage();
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  page.on('console', (m) => m.type() === 'error' && !/Failed to load resource/.test(m.text()) && errors.push(m.text()));
+
+  await page.goto(BASE);
+  await page.waitForSelector('#view-login:not([hidden])');
+  await page.screenshot({ path: path.join(SHOTS, '1-login.png') });
+  ok('tela de login');
+
+  // cadastro
+  await page.click('#btn-toggle-auth');
+  await page.fill('[name=display_name]', 'Explorador Teste');
+  await page.fill('[name=username]', 'lucas');
+  await page.fill('[name=password]', 'segredo123');
+  await page.click('#btn-auth');
+  await page.waitForSelector('#view-camera:not([hidden])');
+  await page.waitForFunction(() => document.querySelector('#video').videoWidth > 0, null, { timeout: 10000 });
+  assert.equal(await page.textContent('#trainer'), 'Explorador Teste');
+  await page.screenshot({ path: path.join(SHOTS, '2-camera.png') });
+  ok('cadastro + câmera ao vivo');
+
+  // foto
+  await page.click('#btn-shutter');
+  await page.waitForSelector('#view-result:not([hidden])', { timeout: 30000 });
+  await page.waitForFunction(() => [...document.querySelectorAll('#view-result img')].every((i) => i.complete), null, { timeout: 15000 });
+  await page.waitForTimeout(300);
+  const name = await page.textContent('#view-result .name strong');
+  assert.ok(name && name.length > 2, 'nome da criatura');
+  assert.equal(await page.locator('#view-result .stats .bar').count(), 6);
+  await page.screenshot({ path: path.join(SHOTS, '3-resultado.png') });
+  await page.evaluate(() => { const s = document.querySelector('#screen'); s.scrollTop = s.scrollHeight; });
+  await page.screenshot({ path: path.join(SHOTS, '3b-resultado-rolado.png') });
+  await page.evaluate(() => { document.querySelector('#screen').scrollTop = 0; });
+  ok(`foto identificada como ${name}`);
+  assert.match(await page.textContent('#quota'), /FOTOS HOJE 1\/4/); ok('cota diária aparece no topo');
+
+  const localCount = await page.evaluate(() => new Promise((res) => {
+    const r = indexedDB.open('mondex'); r.onsuccess = () => {
+      const q = r.result.transaction('photos').objectStore('photos').getAll(); q.onsuccess = () => res(q.result.filter((x) => x.status === 'done' && x.blob.size > 1000).length);
+    };
+  }));
+  assert.equal(localCount, 1); ok('foto guardada no IndexedDB');
+  assert.match(await page.textContent('#seen'), /001\//); ok('contador de vistos');
+
+  // envio de arquivo (fallback sem câmera ao vivo)
+  await page.click('#btn-again');
+  await page.setInputFiles('#file-input', path.join(ROOT, 'public', 'icon-512.png'));
+  await page.waitForSelector('#view-result:not([hidden])', { timeout: 30000 });
+  ok('envio por arquivo (botão 🖼️)');
+
+  // histórico
+  await page.click('#btn-history');
+  await page.waitForSelector('#history-grid .card');
+  assert.equal(await page.locator('#history-grid .card').count(), 2);
+  await page.waitForTimeout(500);
+  await page.screenshot({ path: path.join(SHOTS, '4-historico.png') });
+  ok('histórico com 2 capturas');
+
+  // offline: foto fica pendente
+  await ctx.setOffline(true);
+  await page.click('#btn-history'); // volta à câmera
+  await page.waitForSelector('#view-camera:not([hidden])');
+  await page.waitForFunction(() => document.querySelector('#video').videoWidth > 0);
+  await page.click('#btn-shutter');
+  await page.waitForSelector('#view-camera:not([hidden])', { timeout: 10000 });
+  await ctx.setOffline(false);
+  await page.click('#btn-history');
+  await page.waitForSelector('#history-grid .card.pending');
+  ok('sem internet: foto fica pendente no aparelho');
+  await page.click('#history-grid .card.pending');
+  await page.waitForSelector('#view-result:not([hidden])', { timeout: 30000 });
+  await page.click('#btn-history');
+  await page.waitForSelector('#history-grid .card');
+  assert.equal(await page.locator('#history-grid .card.pending').count(), 0);
+  assert.equal(await page.locator('#history-grid .card').count(), 3);
+  ok('reenvio da foto pendente');
+
+  // apagar
+  page.once('dialog', (d) => d.accept());
+  await page.click('#history-grid .card >> nth=0');
+  await page.click('#btn-del');
+  await page.waitForFunction(() => document.querySelectorAll('#history-grid .card').length === 2);
+  ok('apagar captura');
+
+  // limite diário: 3 análises usadas (apagar não devolve). A 4ª passa, a 5ª é bloqueada.
+  await page.click('#btn-history'); await page.waitForSelector('#view-camera:not([hidden])');
+  await page.waitForFunction(() => document.querySelector('#video').videoWidth > 0);
+  await page.click('#btn-shutter');
+  await page.waitForSelector('#view-result:not([hidden])', { timeout: 30000 });
+  assert.match(await page.textContent('#quota'), /4\/4/);
+  const blocked = await page.evaluate(async () => {
+    const jpeg = new Blob([new Uint8Array([0xff, 0xd8, 0xff, ...new Array(200).fill(1)])], { type: 'image/jpeg' });
+    const r = await fetch('/api/scan', { method: 'POST', body: jpeg, headers: { 'Content-Type': 'image/jpeg', 'X-Requested-With': 'mondex' } });
+    return { status: r.status, body: await r.json() };
+  });
+  assert.equal(blocked.status, 429); assert.equal(blocked.body.limit_reached, true);
+  ok('limite diário: 5ª foto bloqueada pelo servidor (apagar não devolve cota)');
+  await page.click('#btn-again'); await page.waitForSelector('#view-camera:not([hidden])');
+  await page.waitForFunction(() => document.querySelector('#video').videoWidth > 0);
+  await page.click('#btn-shutter');
+  await page.waitForSelector('#toast:not([hidden])');
+  assert.match(await page.textContent('#toast'), /Acabaram as fotos de hoje/);
+  await page.screenshot({ path: path.join(SHOTS, '5-limite.png') });
+  ok('no app: aviso de limite e foto guardada para amanhã');
+
+  // outro usuário não vê as capturas
+  const ctx2 = await browser.newContext({ viewport: { width: 400, height: 860 } });
+  const p2 = await ctx2.newPage();
+  await p2.goto(BASE);
+  await p2.click('#btn-toggle-auth');
+  await p2.fill('[name=username]', 'bruno'); await p2.fill('[name=password]', 'outrasenha1');
+  await p2.click('#btn-auth');
+  await p2.waitForSelector('#view-camera:not([hidden])');
+  const other = await p2.evaluate(() => fetch('/api/captures').then((r) => r.json()));
+  assert.equal(other.captures.length, 0);
+  const firstId = (await page.evaluate(() => fetch('/api/captures').then((r) => r.json()))).captures[0].id;
+  assert.equal((await p2.evaluate((id) => fetch(`/api/captures/${id}/photo`).then((r) => r.status), firstId)), 404);
+  ok('contas isoladas (um usuário não vê as fotos do outro)');
+
+  // logout / login
+  await page.click('#btn-menu'); await page.click('#btn-logout');
+  await page.waitForSelector('#view-login:not([hidden])');
+  await page.fill('[name=username]', 'lucas'); await page.fill('[name=password]', 'errada!!');
+  await page.click('#btn-auth');
+  await page.waitForFunction(() => document.querySelector('#auth-error').textContent.length > 0);
+  await page.fill('[name=password]', 'segredo123'); await page.click('#btn-auth');
+  await page.waitForSelector('#view-camera:not([hidden])');
+  ok('logout, senha errada e login');
+
+  assert.deepEqual(errors, []); ok('sem erros no console');
+  console.log('\nTudo certo. Capturas de tela em test/shots/');
+} catch (err) {
+  console.error('\n✘ FALHOU:', err);
+  process.exitCode = 1;
+} finally {
+  await browser?.close();
+  server.kill();
+}
