@@ -24,7 +24,7 @@ await admin.unsafe(`CREATE DATABASE ${dbName}`);
 const DATABASE_URL = PG.replace(/\/[^/]*$/, `/${dbName}`);
 
 const server = spawn(process.execPath, ['server.js'], {
-  cwd: ROOT, env: { ...process.env, PORT: String(PORT), IDENTIFIER: 'mock', DATABASE_URL, DAILY_SCAN_LIMIT: '4' },
+  cwd: ROOT, env: { ...process.env, PORT: String(PORT), IDENTIFIER: 'mock', DATABASE_URL, DAILY_SCAN_LIMIT: '6' },
   stdio: ['ignore', 'pipe', 'inherit'],
 });
 await new Promise((resolve) => server.stdout.on('data', (d) => String(d).includes('MonDex em') && resolve()));
@@ -66,7 +66,7 @@ try {
   // foto
   await page.click('#btn-shutter');
   await page.waitForSelector('#view-result:not([hidden])', { timeout: 30000 });
-  await page.waitForFunction(() => [...document.querySelectorAll('#view-result img')].every((i) => i.complete), null, { timeout: 15000 });
+  await page.waitForFunction(() => [...document.querySelectorAll('#view-result .pair img')].every((i) => i.complete), null, { timeout: 15000 });
   await page.waitForTimeout(300);
   const name = await page.textContent('#view-result .name strong');
   assert.ok(name && name.length > 2, 'nome da criatura');
@@ -76,7 +76,7 @@ try {
   await page.screenshot({ path: path.join(SHOTS, '3b-resultado-rolado.png') });
   await page.evaluate(() => { document.querySelector('#screen').scrollTop = 0; });
   ok(`foto identificada como ${name}`);
-  assert.match(await page.textContent('#quota'), /FOTOS HOJE 1\/4/); ok('cota diária aparece no topo');
+  assert.match(await page.textContent('#quota'), /FOTOS HOJE 1\/6/); ok('cota diária aparece no topo');
 
   const localCount = await page.evaluate(() => new Promise((res) => {
     const r = indexedDB.open('mondex'); r.onsuccess = () => {
@@ -84,10 +84,47 @@ try {
     };
   }));
   assert.equal(localCount, 1); ok('foto guardada no IndexedDB');
-  assert.match(await page.textContent('#seen'), /001\//); ok('contador de vistos');
+  // confirmação: antes de confirmar não conta em VISTOS
+  await page.waitForSelector('#confirm #btn-yes');
+  assert.match(await page.textContent('#seen'), /000\//);
+  await page.screenshot({ path: path.join(SHOTS, '3c-confirmar.png') });
+  await page.click('#btn-speak');
+  await page.click('#btn-speak'); // ouvir / parar não quebra nada
+  await page.click('#btn-yes');
+  await page.waitForSelector('.confirmed-note');
+  await page.waitForFunction(() => /001\//.test(document.querySelector('#seen').textContent));
+  ok('confirmar "Sim!" e contador de vistos');
+
+  // "É outro": escolhe a 1ª opção e a ficha troca
+  await page.click('#btn-again');
+  await page.waitForFunction(() => document.querySelector('#video').videoWidth > 0);
+  await page.waitForTimeout(400);
+  await page.click('#btn-shutter');
+  await page.waitForSelector('#view-result:not([hidden]) #btn-other', { timeout: 30000 });
+  const before = await page.textContent('#view-result .name strong');
+  await page.click('#btn-other');
+  await page.waitForSelector('#alts:not([hidden]) .alt');
+  await page.screenshot({ path: path.join(SHOTS, '3d-opcoes.png') });
+  const altName = await page.textContent('#alts .alt b');
+  await page.click('#alts .alt >> nth=0');
+  await page.waitForSelector('.confirmed-note');
+  const after = await page.textContent('#view-result .name strong');
+  assert.equal(after, altName); assert.notEqual(after, before);
+  ok(`"É outro": trocou ${before} por ${after}`);
+
+  // "Tirar de novo": apaga a captura e volta para a câmera
+  await page.click('#btn-again');
+  await page.waitForFunction(() => document.querySelector('#video').videoWidth > 0);
+  await page.waitForTimeout(400);
+  await page.click('#btn-shutter');
+  await page.waitForSelector('#view-result:not([hidden]) #btn-retake', { timeout: 30000 });
+  await page.click('#btn-retake');
+  await page.waitForSelector('#view-camera:not([hidden])');
+  const nCaps = await page.evaluate(() => fetch('/api/captures').then((r) => r.json()).then((d) => d.captures.length));
+  assert.equal(nCaps, 2);
+  ok('"Tirar de novo" apaga a captura');
 
   // envio de arquivo (fallback sem câmera ao vivo)
-  await page.click('#btn-again');
   await page.setInputFiles('#file-input', path.join(ROOT, 'public', 'icon-512.png'));
   await page.waitForSelector('#view-result:not([hidden])', { timeout: 30000 });
   ok('envio por arquivo (botão 🖼️)');
@@ -95,10 +132,10 @@ try {
   // histórico
   await page.click('#btn-history');
   await page.waitForSelector('#history-grid .card');
-  assert.equal(await page.locator('#history-grid .card').count(), 2);
+  assert.equal(await page.locator('#history-grid .card').count(), 3);
   await page.waitForTimeout(500);
   await page.screenshot({ path: path.join(SHOTS, '4-historico.png') });
-  ok('histórico com 2 capturas');
+  ok('histórico com 3 capturas');
 
   // offline: foto fica pendente
   await ctx.setOffline(true);
@@ -116,29 +153,29 @@ try {
   await page.click('#btn-history');
   await page.waitForSelector('#history-grid .card');
   assert.equal(await page.locator('#history-grid .card.pending').count(), 0);
-  assert.equal(await page.locator('#history-grid .card').count(), 3);
+  assert.equal(await page.locator('#history-grid .card').count(), 4);
   ok('reenvio da foto pendente');
 
   // apagar
   page.once('dialog', (d) => d.accept());
   await page.click('#history-grid .card >> nth=0');
   await page.click('#btn-del');
-  await page.waitForFunction(() => document.querySelectorAll('#history-grid .card').length === 2);
+  await page.waitForFunction(() => document.querySelectorAll('#history-grid .card').length === 3);
   ok('apagar captura');
 
-  // limite diário: 3 análises usadas (apagar não devolve). A 4ª passa, a 5ª é bloqueada.
+  // limite diário: 5 análises usadas (apagar não devolve). A 6ª passa, a 7ª é bloqueada.
   await page.click('#btn-history'); await page.waitForSelector('#view-camera:not([hidden])');
   await page.waitForFunction(() => document.querySelector('#video').videoWidth > 0);
   await page.click('#btn-shutter');
   await page.waitForSelector('#view-result:not([hidden])', { timeout: 30000 });
-  assert.match(await page.textContent('#quota'), /4\/4/);
+  assert.match(await page.textContent('#quota'), /6\/6/);
   const blocked = await page.evaluate(async () => {
     const jpeg = new Blob([new Uint8Array([0xff, 0xd8, 0xff, ...new Array(200).fill(1)])], { type: 'image/jpeg' });
     const r = await fetch('/api/scan', { method: 'POST', body: jpeg, headers: { 'Content-Type': 'image/jpeg', 'X-Requested-With': 'mondex' } });
     return { status: r.status, body: await r.json() };
   });
   assert.equal(blocked.status, 429); assert.equal(blocked.body.limit_reached, true);
-  ok('limite diário: 5ª foto bloqueada pelo servidor (apagar não devolve cota)');
+  ok('limite diário: 7ª foto bloqueada pelo servidor (apagar não devolve cota)');
   await page.click('#btn-again'); await page.waitForSelector('#view-camera:not([hidden])');
   await page.waitForFunction(() => document.querySelector('#video').videoWidth > 0);
   await page.click('#btn-shutter');

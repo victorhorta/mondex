@@ -57,6 +57,7 @@ function toast(msg, ms = 3500) {
   clearTimeout(toastTimer); toastTimer = setTimeout(() => (t.hidden = true), ms);
 }
 function show(view) {
+  if (view !== 'result' && 'speechSynthesis' in window) speechSynthesis.cancel();
   for (const v of document.querySelectorAll('.view')) v.hidden = v.id !== `view-${view}`;
   const logged = !!state.user;
   $('#controls').hidden = !logged || view === 'login';
@@ -238,10 +239,11 @@ function renderResult(c, photoSrc) {
     </div>`;
   if (p) {
     html += `<h2 class="name"><span class="num">Nº ${pad3(p.id)}</span><strong>${esc(p.name)}</strong>
-        ${p.genus ? `<small>${esc(p.genus)}</small>` : ''}</h2>
+        ${p.genus ? `<small>${esc(p.genus.replace(/^Pok[eé]mon\s+/i, ''))}</small>` : ''}</h2>
       <div class="types">${p.types.map((t) => `<span class="type t-${esc(t.key)}">${esc(t.label)}</span>`).join('')}</div>`;
   }
-  html += `<p class="entry">${esc(c.dex_entry)}<span class="who">${esc(c.what_i_see)}${p ? ` · certeza ${pct}%` : ''}</span></p>`;
+  html += confirmPanel(c);
+  html += `<p class="entry">${esc(c.dex_entry)}<span class="who">${esc(c.what_i_see)}${p && !c.chosen_by_user ? ` · certeza ${pct}%` : ''}</span></p>`;
   html += `<div class="actions">
       <button class="btn small" id="btn-speak">🔊 Ouvir</button>
       ${p?.cry ? '<button class="btn small" id="btn-cry">🎵 Som</button>' : ''}
@@ -271,20 +273,83 @@ function renderResult(c, photoSrc) {
   el.innerHTML = html;
   for (const img of el.querySelectorAll('img[data-fallback]')) // se a arte oficial não carregar, usa o sprite
     img.addEventListener('error', () => { img.src = img.dataset.fallback; }, { once: true });
-  $('#btn-speak').onclick = () => speak(`${p ? p.name + '. ' : ''}${c.dex_entry}`);
+  const speakBtn = $('#btn-speak');
+  speakBtn.onclick = () => (speaking() ? stopSpeaking() : speak(`${p ? p.name + '. ' : ''}${c.dex_entry}`, speakBtn));
+  bindConfirm(c, photoSrc);
   $('#btn-again').onclick = () => show('camera');
   if (p?.cry) $('#btn-cry').onclick = () => new Audio(p.cry).play().catch(() => toast('Este aparelho não toca esse som.'));
   $('#btn-del').onclick = () => deleteCapture(c.id);
   show('result');
 }
 
-function speak(text) {
+// ---------------- jornada de confirmação ----------------
+function confirmPanel(c) {
+  if (c.confirmed) return c.chosen_by_user ? '<p class="confirmed-note">✅ Escolhido por você</p>' : '<p class="confirmed-note">✅ Confirmado</p>';
+  const alts = c.alternatives || [];
+  const ask = c.creature ? `É <b>${esc(c.creature.name)}</b> mesmo?` : 'Não reconheci. É algum destes?';
+  return `<div class="confirm" id="confirm">
+      <p class="confirm-q">${ask}</p>
+      <div class="confirm-btns" id="confirm-main">
+        ${c.creature ? '<button class="btn small primary" id="btn-yes">✅ Sim!</button>' : ''}
+        ${alts.length ? `<button class="btn small" id="btn-other">🤔 ${c.creature ? 'É outro' : 'Ver opções'}</button>` : ''}
+        <button class="btn small" id="btn-retake">📷 Tirar de novo</button>
+      </div>
+      <div class="alts" id="alts" hidden>
+        <p class="confirm-q small">Qual destes?</p>
+        <div class="alt-grid">${alts.map((a) => `<button class="alt" data-n="${a.id}">
+            <img src="${esc(a.sprite)}" alt=""><b>${esc(a.name)}</b><small>Nº ${pad3(a.id)}</small></button>`).join('')}</div>
+        <div class="confirm-btns">
+          <button class="btn small" id="btn-none">🙅 Nenhum desses</button>
+          <button class="btn small" id="btn-retake2">📷 Tirar de novo</button>
+        </div>
+      </div>
+    </div>`;
+}
+
+function bindConfirm(c, photoSrc) {
+  if (c.confirmed) return;
+  const act = async (body) => {
+    stopSpeaking();
+    try {
+      const { capture } = await api(`/api/captures/${c.id}`, { method: 'PATCH', json: body });
+      refreshMe().catch(() => {});
+      if (body.action === 'confirm') toast('Capturado! 🎉 Foi para a Minha Dex.');
+      renderResult(capture, photoSrc);
+    } catch (err) { toast(err.message); }
+  };
+  const retake = async () => {
+    stopSpeaking();
+    try {
+      await api(`/api/captures/${c.id}`, { method: 'DELETE' });
+      for (const r of await local.byUser(state.user.username)) if (r.capture_id === c.id) await local.del(r.id);
+    } catch { /* se falhar, a captura só fica sem confirmar */ }
+    refreshMe().catch(() => {});
+    show('camera');
+  };
+  $('#btn-yes')?.addEventListener('click', () => act({ action: 'confirm' }));
+  $('#btn-other')?.addEventListener('click', () => { $('#alts').hidden = false; $('#confirm-main').hidden = true; $('#alts').scrollIntoView({ behavior: 'smooth', block: 'nearest' }); });
+  $('#btn-retake').onclick = retake;
+  $('#btn-retake2') && ($('#btn-retake2').onclick = retake);
+  $('#btn-none') && ($('#btn-none').onclick = () => act({ action: 'reject' }));
+  for (const b of document.querySelectorAll('#alts .alt')) b.onclick = () => act({ action: 'choose', dex_number: Number(b.dataset.n) });
+}
+
+// ---------------- voz ----------------
+const speaking = () => 'speechSynthesis' in window && (speechSynthesis.speaking || speechSynthesis.pending);
+function setSpeakBtn(btn, on) { if (btn?.isConnected) btn.textContent = on ? '⏹️ Parar' : '🔊 Ouvir'; }
+function stopSpeaking() {
+  if ('speechSynthesis' in window) speechSynthesis.cancel();
+  setSpeakBtn($('#btn-speak'), false);
+}
+function speak(text, btn) {
   if (!('speechSynthesis' in window)) return toast('Este navegador não fala.');
   speechSynthesis.cancel();
   const u = new SpeechSynthesisUtterance(text);
   u.lang = 'pt-BR'; u.rate = 1.02; u.pitch = 1.1;
   const voice = speechSynthesis.getVoices().find((v) => v.lang?.toLowerCase().startsWith('pt'));
   if (voice) u.voice = voice;
+  u.onend = u.onerror = () => setSpeakBtn(btn, false);
+  setSpeakBtn(btn, true);
   speechSynthesis.speak(u);
 }
 
@@ -330,11 +395,11 @@ async function openHistory() {
     const photo = lr ? blobUrl(lr.blob) : c.photo_url;
     const p = c.creature;
     const b = document.createElement('button');
-    b.className = 'card';
-    b.innerHTML = `<div class="imgs"><img src="${esc(photo)}" alt="" loading="lazy">
+    b.className = c.confirmed ? 'card' : 'card unconfirmed';
+    b.innerHTML = `<div class="imgs"><img src="${esc(photo)}" alt="" loading="lazy">${c.confirmed ? '' : '<span class="ask">?</span>'}
         ${p ? `<img class="mini" src="${esc(p.sprite)}" alt="" loading="lazy">` : ''}</div>
       <div class="meta"><b>${p ? esc(p.name) : '???'}</b>
-        <small>${p ? 'Nº ' + pad3(p.id) : 'não reconhecido'} · ${new Date(c.created_at).toLocaleDateString('pt-BR')}</small></div>`;
+        <small>${!c.confirmed ? 'confirmar?' : p ? 'Nº ' + pad3(p.id) : 'não reconhecido'} · ${new Date(c.created_at).toLocaleDateString('pt-BR')}</small></div>`;
     b.onclick = () => renderResult(c, photo);
     grid.append(b);
   }

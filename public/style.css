@@ -204,3 +204,20 @@ details.entry p { margin: 8px 0 0; }
 .quota.low { color: var(--yellow); }
 .limit-box { text-align: center; padding: 24px 10px; }
 .limit-box b { display: block; font-size: 1.3rem; color: var(--yellow); margin-bottom: 8px; }
+
+/* jornada de confirmação */
+.confirm { background: #0b1722; border: 2px solid var(--yellow); border-radius: 12px; padding: 12px; text-align: center; }
+.confirm-q { margin: 0 0 10px; font-size: 1.1rem; color: #fff; }
+.confirm-q.small { font-size: .95rem; color: var(--muted); }
+.confirm-q b { color: var(--yellow); }
+.confirm-btns { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; }
+.alts { margin-top: 4px; }
+.alt-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(92px, 1fr)); gap: 8px; margin-bottom: 10px; }
+.alt { background: #10202f; border: 2px solid #2c4d68; border-radius: 10px; padding: 6px; color: var(--text); display: flex; flex-direction: column; align-items: center; gap: 2px; }
+.alt:active, .alt:hover { border-color: var(--glow); }
+.alt img { width: 72px; height: 72px; image-rendering: pixelated; }
+.alt b { font-size: .85rem; } .alt small { color: var(--muted); font-family: var(--mono); font-size: .7rem; }
+.confirmed-note { margin: 0; text-align: center; color: #7dff9b; font-weight: 700; }
+.card.unconfirmed { border-color: var(--yellow); }
+.card .ask { position: absolute; left: 6px; top: 6px; width: 26px; height: 26px; border-radius: 50%; background: var(--yellow); color: var(--ink);
+  font-weight: 900; display: grid; place-items: center; border: 2px solid var(--ink); }
